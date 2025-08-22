@@ -465,35 +465,35 @@ class FuseResNetV2(nn.Module):
         #print("width:", self.width)
         x = self.root(x)  # 64*128
         y = self.rootd(y)  # 64*128
+        # 特征第一层
+        features_for_edge.append(x + y)
         if SFFM:
             x = self.sffm_layer0(x, y)
             # x = self.se_layer0(x, y)
         features.append(x)
-        features_for_edge.append(x)
         x = nn.MaxPool2d(kernel_size=3, stride=2, padding=0)(x)  # 64*63 降尺寸 后面的resnet第一层不降尺寸
         y = nn.MaxPool2d(kernel_size=3, stride=2, padding=0)(y)  # 64*63
         for i in range(len(self.body) - 1):
             x = self.body[i](x)  # 256*63, 512*32
             y = self.bodyd[i](y)  # 256*63, 512*32
-
-            #前两层encoder的数据 用于边缘引导
-            edge= x + y
             right_size = int(in_size / 4 / (i + 1))
-            if edge.size()[2] != right_size:
-                pad = right_size - edge.size()[2]
-                assert pad < 3 and pad > 0, "x {} should {}".format(edge.size(), right_size)
-                feat_edge = torch.zeros((b, edge.size()[1], right_size, right_size), device=edge.device)
-                feat_edge[:, :, 0:edge.size()[2], 0:edge.size()[3]] = edge[:]
-            features_for_edge.append(feat_edge)
 
             if SFFM:
                 if i == 0:
+                    #第二层的特征 用于边缘引导
+                    edge = x + y
+                    if edge.size()[2] != right_size:
+                        pad = right_size - edge.size()[2]
+                        assert pad < 3 and pad > 0, "x {} should {}".format(edge.size(), right_size)
+                        feat_edge = torch.zeros((b, edge.size()[1], right_size, right_size), device=edge.device)
+                        feat_edge[:, :, 0:edge.size()[2], 0:edge.size()[3]] = edge[:]
+                    features_for_edge.append(feat_edge)
+
                     x1 = self.sffm_layer1(x, y)
                     #x = self.se_layer1(x, y)
                 if i == 1:
                     x1 = self.sffm_layer2(x, y)
                     #x = self.se_layer2(x, y)
-
 
             if x1.size()[2] != right_size:
                 pad = right_size - x1.size()[2]

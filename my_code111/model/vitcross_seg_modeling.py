@@ -578,6 +578,47 @@ class DecoderBlock(nn.Module):
         x = self.conv2(x)
         return x
 
+class edgeBlock(nn.Module):
+    def __init__(
+            self,
+            in_channels,
+            out_channels,
+            skip_channels=0,
+            config=None,
+            use_batchnorm=True,
+    ):
+        self.edge_channel = config.egm[1]
+        super().__init__()
+        self.conv1 = Conv2dReLU(
+            in_channels + skip_channels + self.edge_channel,
+            out_channels,
+            kernel_size=3,
+            padding=1,
+            use_batchnorm=use_batchnorm,
+        )
+        self.conv2 = Conv2dReLU(
+            out_channels,
+            out_channels,
+            kernel_size=3,
+            padding=1,
+            use_batchnorm=use_batchnorm,
+        )
+        self.up = nn.UpsamplingBilinear2d(scale_factor=2)
+        ##自适应上采样块
+        self.adaup = AdaptiveUp(in_channels, in_channels)
+
+
+    def forward(self, x, edge_seg, skip=None):
+        x = self.up(x)
+        # x = self.adaup(x)
+        if skip is not None:
+            x = torch.cat([x, skip, edge_seg], dim=1)
+        x = self.conv1(x)
+        x = self.conv2(x)
+        return x
+
+
+
 
 class SegmentationHead(nn.Sequential):
 
@@ -611,23 +652,44 @@ class DecoderCup(nn.Module):
         else:
             skip_channels = [0, 0, 0, 0]
 
+        # Blocks = [
+        #     DecoderBlock(in_ch, out_ch, sk_ch) for in_ch, out_ch, sk_ch in zip(in_channels, out_channels, skip_channels)
+        # ]
         Blocks = [
-            DecoderBlock(in_ch, out_ch, sk_ch) for in_ch, out_ch, sk_ch in zip(in_channels, out_channels, skip_channels)
+            DecoderBlock(in_ch, out_ch, sk_ch) if i < len(in_channels) - 1
+            else edgeBlock(in_ch, out_ch, sk_ch, config)
+            for i, (in_ch, out_ch, sk_ch) in enumerate(zip(in_channels, out_channels, skip_channels))
         ]
-        self.blocks = nn.ModuleList(Blocks)
+        self.blocks_seg = nn.ModuleList(Blocks[:-1])
+        # 添加边界引导特征
+        self.block_edge = Blocks[-1]
+
+        # self.blocks = nn.ModuleList(Blocks)
 
     def forward(self, hidden_states, edge_seg, features):
+        global skip
         B, n_patch, hidden = hidden_states.size()  # reshape from (B, n_patch, hidden) to (B, h, w, hidden)
         h, w = int(np.sqrt(n_patch)), int(np.sqrt(n_patch))
         x = hidden_states.permute(0, 2, 1)
         x = x.contiguous().view(B, hidden, h, w)
         x = self.conv_more(x)
-        for i, decoder_block in enumerate(self.blocks):
+
+        for i, block in enumerate(self.blocks_seg):
             if features is not None:
                 skip = features[i] if (i < self.config.n_skip) else None
             else:
                 skip = None
-            x = decoder_block(x, skip=skip)
+            x = block(x, skip=skip)
+
+        #边界引导特征
+        x = self.block_edge(x, edge_seg, features)
+
+        # for i, decoder_block in enumerate(self.blocks):
+        #     if features is not None:
+        #         skip = features[i] if (i < self.config.n_skip) else None
+        #     else:
+        #         skip = None
+        #     x = decoder_block(x, skip=skip)
         return x
 
 
@@ -658,7 +720,7 @@ class VisionTransformer(nn.Module):
 
         x = self.decoder(x, edge_seg, features)
         logits = self.segmentation_head(x)
-        return logits
+        return logits, edge_pred
 
     def load_from(self, weights):
         with torch.no_grad():
