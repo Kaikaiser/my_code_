@@ -56,6 +56,7 @@ def get_r50_b16_config():
     config.n_skip = 3
     config.activation = 'softmax'
     config.edge_channels = (64, 256)
+    config.egm = [2, 64]
 
     return config
 

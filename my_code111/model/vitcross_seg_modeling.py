@@ -616,7 +616,7 @@ class DecoderCup(nn.Module):
         ]
         self.blocks = nn.ModuleList(Blocks)
 
-    def forward(self, hidden_states, features=None):
+    def forward(self, hidden_states, edge_seg, features):
         B, n_patch, hidden = hidden_states.size()  # reshape from (B, n_patch, hidden) to (B, h, w, hidden)
         h, w = int(np.sqrt(n_patch)), int(np.sqrt(n_patch))
         x = hidden_states.permute(0, 2, 1)
@@ -654,8 +654,9 @@ class VisionTransformer(nn.Module):
         x = x + y  # 经过sa和ca后（FVit）后直接简单相加两个数据
 
         # 边界引导分支
-        edge_pred, egb = self.EGB(features_for_edge[0], features_for_edge[1])
-        x = self.decoder(x, features)
+        edge_pred, edge_seg = self.EGB(features_for_edge[0], features_for_edge[1])
+
+        x = self.decoder(x, edge_seg, features)
         logits = self.segmentation_head(x)
         return logits
 

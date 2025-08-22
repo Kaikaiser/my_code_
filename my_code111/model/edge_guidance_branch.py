@@ -9,10 +9,10 @@ class EdgeGuidanceBranch(nn.Module):
 
     def __init__(self, config):
         super().__init__()
-        in_1_channels = config['encoder'][0]
-        in_2_channels = config['encoder'][1]
-        out_edge_channels = ARGS['egm'][0]
-        out_channels = ARGS['egm'][1] * Bottleneck.expansion
+        in_1_channels = config.edge_channels[0]
+        in_2_channels = config.edge_channels[1]
+        out_edge_channels = config.egm[0]
+        out_channels = config.egm[1]
 
         self.input_conv_1 = nn.Sequential(
             nn.Conv2d(in_1_channels, out_edge_channels, kernel_size=1, bias=False),  # 1x1
@@ -50,5 +50,7 @@ class EdgeGuidanceBranch(nn.Module):
         input_conv_1 = self.input_conv_1(x_1)
         input_conv_2 = self.input_conv_2(x_2)
         input_conv = torch.cat((input_conv_1, input_conv_2), dim=1)
-        return self.output_edge_conv(input_conv), self.output_conv(input_conv)
+        output_edge = self.output_conv(input_conv)
+        output_edge_pre = self.output_edge_conv(input_conv)
+        return output_edge_pre, output_edge
 
